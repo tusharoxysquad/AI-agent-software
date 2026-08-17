@@ -10,6 +10,10 @@ export const callApi = baseApi.injectEndpoints({
       query: (id) => `/calls/${id}`,
       providesTags: (r, e, id) => [{ type: 'Call', id }],
     }),
+    getCallById: builder.query({
+      query: (id) => `/calls/${id}`,
+      providesTags: (r, e, id) => [{ type: 'Call', id }],
+    }),
     retryCall: builder.mutation({
       query: (id) => ({ url: `/calls/${id}/retry`, method: 'POST' }),
       invalidatesTags: ['Call', 'Campaign'],
@@ -32,6 +36,7 @@ export const callApi = baseApi.injectEndpoints({
 export const {
   useGetCallsQuery,
   useGetCallQuery,
+  useGetCallByIdQuery,
   useRetryCallMutation,
   useGetAgentTokenQuery,
   useTestAIMutation,

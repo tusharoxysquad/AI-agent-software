@@ -1,0 +1,23 @@
+{
+  "name": "ai-calling-platform",
+  "version": "1.0.0",
+  "description": "AI Outbound Calling Platform — MERN Stack with LiveKit Voice Agents",
+  "private": true,
+  "scripts": {
+    "install:all": "npm install && cd backend && npm install && cd ../frontend && npm install && cd ../agent && npm install",
+    "dev": "concurrently -n backend,frontend,agent -c cyan,magenta,yellow \"npm run server\" \"npm run client\" \"npm run agent\"",
+    "server": "cd backend && npm run dev",
+    "client": "cd frontend && npm run dev",
+    "agent": "cd agent && npm run dev",
+    "worker": "cd backend && npm run worker",
+    "build": "cd frontend && npm run build",
+    "start:backend": "cd backend && npm start",
+    "start:frontend": "cd frontend && npm run preview",
+    "start:agent": "cd agent && npm start",
+    "lint": "cd backend && npm run lint && cd ../frontend && npm run lint",
+    "test": "cd backend && npm test"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}

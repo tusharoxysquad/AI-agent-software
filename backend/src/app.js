@@ -15,22 +15,58 @@ const callRoutes = require('./routes/calls');
 const agentRoutes = require('./routes/agent');
 const webhookRoutes = require('./routes/webhooks');
 const healthRoutes = require('./routes/health');
+const analyticsRoutes = require('./routes/analytics');
 const { errorHandler, notFound } = require('./middlewares/errorHandler');
 const logger = require('./utils/logger');
 
 function createApp() {
   const app = express();
 
-  // Security
-  app.use(helmet());
-  app.use(cors({
-    origin: process.env.CLIENT_URL || 'http://localhost:5173',
+  // CORS must be before helmet
+  const allowedOrigins = [
+    process.env.CLIENT_URL,
+    'http://localhost:5173',
+    'http://localhost:5174',
+    'http://localhost:3000',
+    'http://127.0.0.1:5173',
+    'http://127.0.0.1:5174',
+  ].filter(Boolean);
+
+  const corsOptions = {
+    origin: (origin, callback) => {
+      // Allow all in non-production for local dev servers
+      if (process.env.NODE_ENV !== 'production') return callback(null, true);
+
+      // Accept requests without an Origin header (server-to-server, mobile clients)
+      if (!origin) return callback(null, true);
+
+      // Exact allowed origins
+      if (allowedOrigins.includes(origin)) return callback(null, true);
+
+      // Allow localhost / 127.0.0.1 variants even if port differs
+      try {
+        const host = new URL(origin).hostname;
+        if (host === 'localhost' || host === '127.0.0.1') return callback(null, true);
+      } catch (e) {
+        // ignore URL parse errors
+      }
+
+      logger.warn({ origin }, 'CORS origin not allowed');
+      callback(new Error(`CORS: origin ${origin} not allowed`));
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  }));
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-agent-secret'],
+  };
+
+  app.use(cors(corsOptions));
+  app.options('*', cors(corsOptions)); // handle preflight for all routes
+
+  // Security
+  app.use(helmet({ crossOriginResourcePolicy: false }));
 
   // Rate limiting
-  app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, max: 20, message: { success: false, message: 'Too many requests' } }));
+  app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, max: 50, message: { success: false, message: 'Too many requests' } }));
   app.use('/api', rateLimit({ windowMs: 60 * 1000, max: 300 }));
 
   // Body parsing - capture raw body for webhook signature verification
@@ -60,6 +96,7 @@ function createApp() {
   app.use('/api/calls', callRoutes);
   app.use('/api/agent', agentRoutes);
   app.use('/api/webhooks', webhookRoutes);
+  app.use('/api/analytics', analyticsRoutes);
 
   // Error handling
   app.use(notFound);

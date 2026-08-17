@@ -43,5 +43,11 @@
     "jest": "^29.7.0",
     "supertest": "^6.3.3",
     "eslint": "^8.56.0"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "testMatch": ["**/__tests__/**/*.test.js"],
+    "coverageDirectory": "coverage",
+    "collectCoverageFrom": ["src/**/*.js", "!src/__tests__/**"]
   }
 }

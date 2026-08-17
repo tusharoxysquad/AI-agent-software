@@ -16,8 +16,31 @@ async function getAgentTestToken(req, res, next) {
       throw new AppError('LiveKit is not configured', 503, 'LIVEKIT_NOT_CONFIGURED');
     }
 
+    const { agentPrompt, contactName } = req.query;
     const roomName = `test-${req.user._id}-${uuidv4()}`;
     const identity = `admin-${req.user._id}`;
+
+    // Create room with metadata so the agent knows the prompt and contact name
+    const { RoomServiceClient, AgentDispatchClient } = require('livekit-server-sdk');
+    const roomService = new RoomServiceClient(
+      process.env.LIVEKIT_URL,
+      process.env.LIVEKIT_API_KEY,
+      process.env.LIVEKIT_API_SECRET
+    );
+    const metadata = JSON.stringify({
+      agentPrompt: agentPrompt || 'You are a helpful AI voice assistant.',
+      contactName: contactName || req.user.name || 'User',
+      aiDisclosureEnabled: true,
+    });
+    await roomService.createRoom({ name: roomName, metadata, emptyTimeout: 300 });
+
+    // Dispatch the AI agent worker to join this room
+    const dispatchClient = new AgentDispatchClient(
+      process.env.LIVEKIT_URL,
+      process.env.LIVEKIT_API_KEY,
+      process.env.LIVEKIT_API_SECRET
+    );
+    await dispatchClient.createDispatch(roomName, 'ai-voice-agent', { metadata });
 
     const at = new AccessToken(
       process.env.LIVEKIT_API_KEY,
@@ -29,12 +52,7 @@ async function getAgentTestToken(req, res, next) {
 
     res.json({
       success: true,
-      data: {
-        token,
-        roomName,
-        livekitUrl: process.env.LIVEKIT_URL,
-        identity,
-      },
+      data: { token, roomName, livekitUrl: process.env.LIVEKIT_URL, identity },
     });
   } catch (err) { next(err); }
 }

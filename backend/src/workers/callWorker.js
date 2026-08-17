@@ -312,31 +312,28 @@ If the customer asks to end the call or says they are not interested, respect th
 }
 
 function createCallWorker() {
+  const redisClient = getRedisClient();
+  if (!redisClient) {
+    logger.warn('Redis unavailable — BullMQ workers not started');
+    return { worker: null, retryWorker: null };
+  }
+
   const concurrency = parseInt(process.env.CALL_CONCURRENCY) || 1;
 
   const worker = new Worker(
     QUEUE_NAMES.CALL,
     processCallJob,
     {
-      connection: { client: getRedisClient() },
+      connection: { client: redisClient },
       concurrency,
       limiter: { max: concurrency, duration: 1000 },
     }
   );
 
-  worker.on('completed', job => {
-    logger.info({ jobId: job.id }, 'Call job completed');
-  });
+  worker.on('completed', job => logger.info({ jobId: job.id }, 'Call job completed'));
+  worker.on('failed', (job, err) => logger.error({ jobId: job?.id, err }, 'Call job failed'));
+  worker.on('error', err => logger.error({ err }, 'Call worker error'));
 
-  worker.on('failed', (job, err) => {
-    logger.error({ jobId: job?.id, err }, 'Call job failed');
-  });
-
-  worker.on('error', err => {
-    logger.error({ err }, 'Call worker error');
-  });
-
-  // Retry queue worker
   const retryWorker = new Worker(
     QUEUE_NAMES.RETRY,
     async job => {
@@ -346,10 +343,7 @@ function createCallWorker() {
       const contact = await Contact.findById(contactId);
       if (!contact) return;
 
-      // Check if contact should still be retried
-      if ([CONTACT_STATUSES.COMPLETED, CONTACT_STATUSES.INVALID, CONTACT_STATUSES.SKIPPED].includes(contact.status)) {
-        return;
-      }
+      if ([CONTACT_STATUSES.COMPLETED, CONTACT_STATUSES.INVALID, CONTACT_STATUSES.SKIPPED].includes(contact.status)) return;
 
       const campaign = await Campaign.findById(campaignId);
       if (!campaign || campaign.status !== 'RUNNING') return;
@@ -358,7 +352,7 @@ function createCallWorker() {
       await addCallJob({ campaignId, contactId, attemptNumber }, { jobId: `retry-${contactId}-${attemptNumber}` });
       logger.info({ campaignId, contactId, attemptNumber }, 'Retry job added to call queue');
     },
-    { connection: { client: getRedisClient() }, concurrency: 5 }
+    { connection: { client: redisClient }, concurrency: 5 }
   );
 
   retryWorker.on('error', err => logger.error({ err }, 'Retry worker error'));

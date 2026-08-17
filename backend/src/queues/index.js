@@ -1,103 +1,84 @@
 'use strict';
 
-const { Queue, QueueEvents } = require('bullmq');
 const { getRedisClient } = require('../config/redis');
 const { QUEUE_NAMES } = require('../constants');
 const logger = require('../utils/logger');
 
-let callQueue = null;
-let campaignQueue = null;
-let retryQueue = null;
-let callQueueEvents = null;
-
-function getConnection() {
-  const client = getRedisClient();
-  return { client };
+function isRedisAvailable() {
+  return !!getRedisClient();
 }
+
+// In-memory job store for mock/no-redis mode
+const inMemoryJobs = [];
 
 function getCallQueue() {
-  if (!callQueue) {
-    callQueue = new Queue(QUEUE_NAMES.CALL, {
-      connection: getConnection(),
-      defaultJobOptions: {
-        attempts: 1, // We handle retries manually
-        removeOnComplete: { count: 1000 },
-        removeOnFail: { count: 500 },
-      },
-    });
-  }
-  return callQueue;
-}
-
-function getCampaignQueue() {
-  if (!campaignQueue) {
-    campaignQueue = new Queue(QUEUE_NAMES.CAMPAIGN, {
-      connection: getConnection(),
-      defaultJobOptions: {
-        attempts: 3,
-        backoff: { type: 'exponential', delay: 5000 },
-        removeOnComplete: { count: 100 },
-        removeOnFail: { count: 100 },
-      },
-    });
-  }
-  return campaignQueue;
-}
-
-function getRetryQueue() {
-  if (!retryQueue) {
-    retryQueue = new Queue(QUEUE_NAMES.RETRY, {
-      connection: getConnection(),
-      defaultJobOptions: {
-        attempts: 1,
-        removeOnComplete: { count: 500 },
-        removeOnFail: { count: 200 },
-      },
-    });
-  }
-  return retryQueue;
-}
-
-function getCallQueueEvents() {
-  if (!callQueueEvents) {
-    callQueueEvents = new QueueEvents(QUEUE_NAMES.CALL, { connection: getConnection() });
-  }
-  return callQueueEvents;
-}
-
-async function addCallJob(data, options = {}) {
-  const queue = getCallQueue();
-  return queue.add('call', data, {
-    jobId: options.jobId,
-    delay: options.delay || 0,
-    priority: options.priority || 0,
-    ...options,
+  if (!isRedisAvailable()) return null;
+  const { Queue } = require('bullmq');
+  return new Queue(QUEUE_NAMES.CALL, {
+    connection: { client: getRedisClient() },
+    defaultJobOptions: { attempts: 1, removeOnComplete: { count: 1000 }, removeOnFail: { count: 500 } },
   });
 }
 
+function getCampaignQueue() {
+  if (!isRedisAvailable()) return null;
+  const { Queue } = require('bullmq');
+  return new Queue(QUEUE_NAMES.CAMPAIGN, {
+    connection: { client: getRedisClient() },
+    defaultJobOptions: { attempts: 3, backoff: { type: 'exponential', delay: 5000 }, removeOnComplete: { count: 100 }, removeOnFail: { count: 100 } },
+  });
+}
+
+function getRetryQueue() {
+  if (!isRedisAvailable()) return null;
+  const { Queue } = require('bullmq');
+  return new Queue(QUEUE_NAMES.RETRY, {
+    connection: { client: getRedisClient() },
+    defaultJobOptions: { attempts: 1, removeOnComplete: { count: 500 }, removeOnFail: { count: 200 } },
+  });
+}
+
+async function addCallJob(data, options = {}) {
+  if (!isRedisAvailable()) {
+    // Process directly in mock mode
+    const { processCallJob } = require('../workers/callWorker');
+    const fakeJob = { id: options.jobId || `mock-${Date.now()}`, data, moveToDelayed: async () => {} };
+    setImmediate(() => processCallJob(fakeJob).catch(err => logger.error({ err }, 'Mock call job failed')));
+    logger.info({ jobId: fakeJob.id }, 'Mock call job queued (no Redis)');
+    return fakeJob;
+  }
+  const queue = getCallQueue();
+  return queue.add('call', data, { jobId: options.jobId, delay: options.delay || 0, priority: options.priority || 0, ...options });
+}
+
 async function addRetryJob(data, delayMs) {
+  if (!isRedisAvailable()) {
+    setTimeout(() => addCallJob(data, { jobId: `retry-${data.contactId}-${data.attemptNumber}` }), delayMs);
+    return;
+  }
   const queue = getRetryQueue();
   return queue.add('retry', data, { delay: delayMs });
 }
 
 async function pauseCallQueue() {
+  if (!isRedisAvailable()) return;
   await getCallQueue().pause();
   logger.info('Call queue paused');
 }
 
 async function resumeCallQueue() {
+  if (!isRedisAvailable()) return;
   await getCallQueue().resume();
   logger.info('Call queue resumed');
 }
 
 async function drainCampaignJobs(campaignId) {
+  if (!isRedisAvailable()) {
+    logger.info({ campaignId }, 'Mock mode: no jobs to drain');
+    return 0;
+  }
   const queue = getCallQueue();
-  // Get all waiting/delayed jobs and remove those belonging to this campaign
-  const [waiting, delayed] = await Promise.all([
-    queue.getWaiting(),
-    queue.getDelayed(),
-  ]);
-
+  const [waiting, delayed] = await Promise.all([queue.getWaiting(), queue.getDelayed()]);
   const toRemove = [...waiting, ...delayed].filter(j => j.data?.campaignId === campaignId);
   await Promise.all(toRemove.map(j => j.remove()));
   logger.info({ campaignId, removed: toRemove.length }, 'Drained campaign jobs from queue');
@@ -105,26 +86,18 @@ async function drainCampaignJobs(campaignId) {
 }
 
 async function getQueueStats() {
+  if (!isRedisAvailable()) return { waiting: 0, active: 0, completed: 0, failed: 0, delayed: 0 };
   const queue = getCallQueue();
   const [waiting, active, completed, failed, delayed] = await Promise.all([
-    queue.getWaitingCount(),
-    queue.getActiveCount(),
-    queue.getCompletedCount(),
-    queue.getFailedCount(),
-    queue.getDelayedCount(),
+    queue.getWaitingCount(), queue.getActiveCount(), queue.getCompletedCount(),
+    queue.getFailedCount(), queue.getDelayedCount(),
   ]);
   return { waiting, active, completed, failed, delayed };
 }
 
 module.exports = {
-  getCallQueue,
-  getCampaignQueue,
-  getRetryQueue,
-  getCallQueueEvents,
-  addCallJob,
-  addRetryJob,
-  pauseCallQueue,
-  resumeCallQueue,
-  drainCampaignJobs,
-  getQueueStats,
+  getCallQueue, getCampaignQueue, getRetryQueue,
+  addCallJob, addRetryJob,
+  pauseCallQueue, resumeCallQueue,
+  drainCampaignJobs, getQueueStats,
 };

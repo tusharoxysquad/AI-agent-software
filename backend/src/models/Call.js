@@ -13,7 +13,7 @@ const callSchema = new mongoose.Schema(
     contactId: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', required: true, index: true },
     phoneNumber: { type: String, required: true },
     provider: { type: String, default: '' },
-    providerCallId: { type: String, default: '', index: true },
+    providerCallId: { type: String, default: '' },
     livekitRoomName: { type: String, default: '' },
     status: { type: String, enum: CALL_STATUSES, default: 'INITIATED' },
     attemptNumber: { type: Number, default: 1 },

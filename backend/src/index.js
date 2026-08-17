@@ -20,8 +20,14 @@ async function start() {
   const server = http.createServer(app);
   initSocket(server);
 
-  // Start workers
-  const { worker, retryWorker } = createCallWorker();
+  // Start workers only if Redis is available
+  let worker = null, retryWorker = null;
+  const { getRedisClient } = require('./config/redis');
+  if (getRedisClient()) {
+    ({ worker, retryWorker } = createCallWorker());
+  } else {
+    logger.warn('Redis unavailable — call queue workers disabled');
+  }
 
   const PORT = process.env.PORT || 5000;
   server.listen(PORT, () => {
@@ -34,8 +40,8 @@ async function start() {
     logger.info({ signal }, 'Shutting down gracefully...');
     server.close(async () => {
       try {
-        await worker.close();
-        await retryWorker.close();
+        if (worker) await worker.close();
+        if (retryWorker) await retryWorker.close();
         await disconnectDB();
         await disconnectRedis();
         logger.info('Shutdown complete');
