@@ -65,9 +65,24 @@ function createApp() {
   // Security
   app.use(helmet({ crossOriginResourcePolicy: false }));
 
-  // Rate limiting
-  app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, max: 50, message: { success: false, message: 'Too many requests' } }));
-  app.use('/api', rateLimit({ windowMs: 60 * 1000, max: 300 }));
+  // Rate limiting — auth routes get their own generous limiter
+  const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 100,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { success: false, message: 'Too many requests, please try again later' },
+    skip: () => process.env.NODE_ENV === 'development', // skip rate limit in dev
+  });
+  const apiLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 500,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: () => process.env.NODE_ENV === 'development',
+  });
+  app.use('/api/auth', authLimiter);
+  app.use('/api', apiLimiter);
 
   // Body parsing - capture raw body for webhook signature verification
   app.use('/api/webhooks', express.raw({ type: '*/*' }), (req, res, next) => {

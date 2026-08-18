@@ -5,7 +5,7 @@ const mongoose = require('mongoose');
 const messageSchema = new mongoose.Schema(
   {
     role: { type: String, enum: ['user', 'assistant', 'system'], required: true },
-    text: { type: String, required: true },
+    content: { type: String, required: true },
     timestamp: { type: Date, default: Date.now },
   },
   { _id: false }
@@ -13,9 +13,12 @@ const messageSchema = new mongoose.Schema(
 
 const conversationSchema = new mongoose.Schema(
   {
-    callId: { type: mongoose.Schema.Types.ObjectId, ref: 'Call', required: true, index: true },
-    campaignId: { type: mongoose.Schema.Types.ObjectId, ref: 'Campaign', required: true },
-    contactId: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', required: true },
+    callId: { type: mongoose.Schema.Types.ObjectId, ref: 'Call', default: null },
+    campaignId: { type: mongoose.Schema.Types.ObjectId, ref: 'Campaign', default: null },
+    contactId: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', default: null },
+    contactName: { type: String, default: '' },
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    source: { type: String, enum: ['call', 'agent_test'], default: 'call' },
     messages: [messageSchema],
   },
   { timestamps: true }

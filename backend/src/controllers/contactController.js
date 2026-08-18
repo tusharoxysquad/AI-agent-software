@@ -70,4 +70,23 @@ async function downloadInvalidCSV(req, res, next) {
   } catch (err) { next(err); }
 }
 
-module.exports = { previewImport, confirmImport, getContacts, getContactById, deleteContact, downloadInvalidCSV };
+async function downloadContactsCSV(req, res, next) {
+  try {
+    const { campaignId } = req.query;
+    if (!campaignId) return res.status(400).json({ success: false, message: 'campaignId required' });
+    const Contact = require('../models/Contact');
+    const contacts = await Contact.find({ campaignId, deletedAt: null }).lean();
+    const rows = [
+      ['Name', 'Phone', 'Email', 'Company', 'Status', 'Outcome'].join(','),
+      ...contacts.map((c) => [
+        `"${c.name || ''}"`, `"${c.phoneNumber}"`, `"${c.email || ''}"`,
+        `"${c.company || ''}"`, c.status, c.outcome || '',
+      ].join(',')),
+    ];
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', 'attachment; filename=contacts.csv');
+    res.send(rows.join('\n'));
+  } catch (err) { next(err); }
+}
+
+module.exports = { previewImport, confirmImport, getContacts, getContactById, deleteContact, downloadInvalidCSV, downloadContactsCSV };

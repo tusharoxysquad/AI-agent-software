@@ -20,8 +20,15 @@ const callOutcomeSchema = z.object({
 class OpenAIProvider extends AIProvider {
   constructor() {
     super();
-    this.client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-    this.model = process.env.OPENAI_MODEL || 'gpt-4o';
+    const useGroq = !!process.env.GROQ_API_KEY;
+    this.client = new OpenAI(
+      useGroq
+        ? { apiKey: process.env.GROQ_API_KEY, baseURL: 'https://api.groq.com/openai/v1' }
+        : { apiKey: process.env.OPENAI_API_KEY }
+    );
+    this.model = useGroq
+      ? (process.env.GROQ_MODEL || 'llama-3.3-70b-versatile')
+      : (process.env.OPENAI_MODEL || 'gpt-4o');
     this.realtimeModel = process.env.OPENAI_REALTIME_MODEL || 'gpt-4o-realtime-preview-2024-10-01';
   }
 
@@ -71,7 +78,11 @@ Based on the conversation, provide a structured JSON outcome. Respond ONLY with 
 
   async healthCheck() {
     try {
-      await this.client.models.list();
+      await this.client.chat.completions.create({
+        model: this.model,
+        messages: [{ role: 'user', content: 'ping' }],
+        max_tokens: 1,
+      });
       return true;
     } catch {
       return false;

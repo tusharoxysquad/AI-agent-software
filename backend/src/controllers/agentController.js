@@ -27,9 +27,11 @@ async function getAgentTestToken(req, res, next) {
       process.env.LIVEKIT_API_KEY,
       process.env.LIVEKIT_API_SECRET
     );
+    const resolvedContactName = contactName || req.user.name || 'User';
     const metadata = JSON.stringify({
       agentPrompt: agentPrompt || 'You are a helpful AI voice assistant.',
-      contactName: contactName || req.user.name || 'User',
+      contactName: resolvedContactName,
+      openingMessage: `Greet the user warmly. Their name is ${resolvedContactName}. Introduce yourself as their AI assistant and ask how you can help them today.`,
       aiDisclosureEnabled: true,
     });
     await roomService.createRoom({ name: roomName, metadata, emptyTimeout: 300 });
@@ -62,10 +64,11 @@ async function getAgentTestToken(req, res, next) {
  */
 async function testAI(req, res, next) {
   try {
-    const { message, systemPrompt } = req.body;
+    const { message, systemPrompt, history = [] } = req.body;
     const aiProvider = getAIProvider();
     const messages = [
       { role: 'system', content: systemPrompt || 'You are a helpful AI assistant.' },
+      ...history.filter((m) => m.role === 'user' || m.role === 'assistant').slice(-20),
       { role: 'user', content: message || 'Hello' },
     ];
     const response = await aiProvider.generateResponse(messages);
@@ -93,4 +96,19 @@ async function getAgentStatus(req, res, next) {
   } catch (err) { next(err); }
 }
 
-module.exports = { getAgentTestToken, testAI, getAgentStatus };
+async function saveTestConversation(req, res, next) {
+  try {
+    const { campaignId, contactName, messages } = req.body;
+    const Conversation = require('../models/Conversation');
+    const doc = await Conversation.create({
+      campaignId: campaignId || null,
+      contactName: contactName || 'Test User',
+      userId: req.user._id,
+      messages,
+      source: 'agent_test',
+    });
+    res.json({ success: true, data: doc });
+  } catch (err) { next(err); }
+}
+
+module.exports = { getAgentTestToken, testAI, getAgentStatus, saveTestConversation };

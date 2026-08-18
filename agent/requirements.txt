@@ -1,3 +1,6 @@
+# Core LiveKit agents with OpenAI plugin only
+# NOTE: silero VAD plugin requires onnxruntime which doesn't support Python 3.14 yet.
+# The agent uses openai.STT with use_realtime=True for server-side VAD instead.
 livekit-agents[openai]>=1.6.0
 python-dotenv>=1.0.0
 aiohttp>=3.9.0
